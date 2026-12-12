@@ -1,21 +1,24 @@
-## MCP source precedence (2026-11-14)
+## MCP source precedence
 
-All holdings acquisition uses the shared `scripts/collect_huabao_mcp.py` command first, invoked with project Python in both Codex and Hermes. See SKILL.md for the tested MCP identity, current-data date convention and confirmation contract. Only after MCP failure may the host attempt its existing web reader once; older browser-first/reload instructions below apply only to that single fallback and do not authorize additional attempts. Model-only jobs remain account-independent. MCP monitor observations remain unconfirmed, expire after 24 hours and never enter account plans without explicit confirmation.
+All holdings acquisition uses the shared `scripts/collect_huabao_mcp.py` command first, invoked with project Python in both Codex and Hermes. See SKILL.md for the tested MCP identity, current-data date convention and confirmation contract. Only after MCP failure may the host attempt its existing web reader once; the web-reading instructions below describe that single fallback and do not authorize additional attempts. Model-only jobs remain account-independent. MCP monitor observations remain unconfirmed, expire after 24 hours and never enter account plans without explicit confirmation.
 
 # Portfolio Workbench Data Contract
 
 ## User-Facing Operations
 
-The workbench exposes only:
+Use the project's active-release entry point.
 
 ```text
+status
+status --account
 signal
 rebalance --payload <confirmed-holding-json>
+acknowledge --plan-id PLAN_ID --result executed|partial|not_executed --confirmed
 ```
 
-Both operations require active production revision 12, NautilusTrader 1.230.0,
+Signal and rebalance require active production revision 14, NautilusTrader 1.230.0,
 and an exact release binding to
-`portfolio_workbench/nautilus_production_rev13/release_manifest.json`. The
+`portfolio_workbench/nautilus_production_rev14/release_manifest.json`. The
 complete `portfolio.nautilus_run.v1` and signal envelope must pass
 `scripts/verify_nautilus_authority_v2.py` before publication or account
 adaptation. Production rev4 is rollback-only and cannot generate a new signal.
@@ -27,13 +30,13 @@ does not read `records.jsonl` or call the account adapter. `rebalance` consumes
 the already published and validator-passed `latest_signal.json`; it does not
 refresh market data or generate another strategy run.
 
-This separation is native to the frozen rev13 production workbench. Files under
-`portfolio_workbench/nautilus_production_rev13/` and their release manifest stay
+This separation is native to the frozen Rev14 production workbench. Files under
+`portfolio_workbench/nautilus_production_rev14/` and their release manifest stay
 byte-for-byte immutable; all strategy computation originates from that
 validated release.
 
 The production account adapter is
-`portfolio_workbench.nautilus_production_rev13.account_adapter:build_execution_plan`.
+`portfolio_workbench.nautilus_production_rev14.account_adapter:build_execution_plan`.
 It consumes one verified signal path and one confirmed holding snapshot. It
 cannot recalculate the strategy or modify the signal.
 
@@ -48,7 +51,7 @@ interactive session; scheduled runs fail closed and never use this fallback.
 
 ## Current Holding Resolution
 
-- The primary source is the visible Investment Ledger account page at
+- After the shared MCP collector fails, the Account Mode web fallback is the visible Investment Ledger account page at
   `https://tzzb.10jqka.com.cn/pc/index.html#/myAccount/a/Ii8kkCY`, read-only
   through authenticated Chrome DOM control. Codex uses the currently callable
   browser DOM adapter (`mcp__cua_repl.js` browser DOM/Playwright or structured
@@ -78,14 +81,8 @@ interactive session; scheduled runs fail closed and never use this fallback.
 - Treat an absent strategy asset as zero only when the full unfiltered holding
   list is visible and every displayed row was extracted. Record the absence in
   the recognition notes; otherwise ask rather than infer.
-- If the page is stale or unsynchronized, ask the user to `访问投资账本app`, then
-  reload and retry. If authentication is required, ask the user to log in in
-  Chrome, then reload and retry; never request or enter credentials.
-- Request a screenshot when the host's authenticated Chrome adapter is
-  unavailable, the visible DOM is incomplete or unreadable, or the page still
-  fails after the applicable user action and retry. The fallback is exactly
-  Chrome DOM control then user-confirmed screenshot; do not insert screenshot
-  or coordinate computer control. In Hermes,
+- If the single web fallback is stale or unsynchronized, ask the user to `访问投资账本app`; if authentication is required, ask the user to log in in Chrome. Stop that acquisition request rather than reloading or switching adapters repeatedly; after the user completes the action, start a new acquisition request with MCP first. Never request or enter credentials.
+- Request a screenshot when MCP has failed and the host's web fallback is unavailable, incomplete, or unsuccessful. The source order is MCP, at most one existing Chrome reader attempt, then a user-confirmed screenshot; do not insert screenshot or coordinate computer control into the web-reading attempt. In Hermes,
   distinguish runtime unavailability before navigation (`当前 Hermes 会话缺少
   Chrome 账户读取能力，因此无法开始读取投资账本。`) from a page read that
   started and then failed (`投资账本读取仍失败`). Both sources require explicit
@@ -118,25 +115,19 @@ validated model artifacts and file hashes for resumable deployment. Display SLA
 (next morning 08:30) does not relax production freshness. Native standalone AX
 collection is a prototype; retain the heartbeat trigger until full acceptance.
 
-## Active Production Rev13 Strategy
+## Active Production Rev14 Strategy
 
 ```text
-equity_b0nqcg_rb45_45_2_8_cba21801_ewma20hl_t1_b0c2afirstbreachz2h8_weekly_xshgcal_noinsurance_basegate5_uncapped_exact
+a2_nasdaq_g3_equal_risk_ewma20_weekly_t1_execution_filter_5pct
 ```
 
-- Production revision: `13`.
-- The joint risk budget assigns B0, Nasdaq, CBA21801 and gold target risk
-  contributions 45%, 45%, 2% and 8%.
-- Covariance is zero-mean EWMA over all jointly valid returns through the preceding XSHG session, using a
-  20-trading-day half-life and a 60-return warm-up. Before the first valid
-  weekly risk-budget result, the model stays in cash.
-- B0 uses weekly first outward breach at 2 sigma and exits at zero or after
-  eight weekly observations.
-- The 5% gate applies only to aggregate B0/Nasdaq/bond/gold weights. A B0 style
-  switch preserves aggregate B0 weight and is not blocked by this gate.
-- Insurance is disabled.
-- Signals are decided at the calendar-known XSHG weekly close and execute at the
-  next XSHG session close. Buys and sells each pay 0.0001; no slippage.
+- Production revision is 14. A2 keeps the C2-A style switch with 40% growth and 60% value in neutral state. A2, Nasdaq and G3 each target one third of portfolio risk.
+- G3 rotates between gold and CBA21801 according to its USD gold momentum, rate and 60-day volatility inputs. The account maps CBA21801 to 511090.
+- The target engine uses a zero-mean EWMA with a 20-session half-life. It needs 60 valid returns and uses data through the previous completed XSHG session. Its weekly targets are independent of the executable portfolio.
+- The execution engine first builds from cash. Later batches require half the sum of absolute weight gaps across the five assets to reach 5%. The rule covers A2 and G3 internal changes as well as changes between sleeves. The model executes at the next XSHG close, with a fee of 0.0001 on buys and sells. There is no insurance or leverage.
+- The account adapter uses the same one-way transfer formula on confirmed amounts, including the cash weight gap and dividing by investable value after excluding non-strategy holdings. It does not modify the model target.
+
+See [Rev14 research evidence](rev14-research.md) and `<project-root>/docs/rev14-release.md` for rationale and validated comparisons. For diagnostics, inspect the reference targets and G3 events, then the independent execution decision and holdings.
 
 ## Market Data
 
@@ -149,13 +140,18 @@ equity_b0nqcg_rb45_45_2_8_cba21801_ewma20hl_t1_b0c2afirstbreachz2h8_weekly_xshgc
 The common mainland session calendar is authoritative. ETF observations may be
 forward-filled for at most two common sessions. An unfinished current session,
 missing latest completed session, excessive staleness, or calendar conflict is
-a hard failure. Rev13 has no historical activation exception.
+a hard failure. The active Rev14 channel has no historical activation waiver.
+
+## G3 signal inputs
+
+Rev14 refreshes `g3_gold_usd.csv` from GoldPrice.com and `g3_fred_rates.zip` from FRED with the production price inputs. Gold observations are considered available at 14:00 Shanghai time on the following calendar day. The DGS6MO, DGS1, DGS2 and DFF observations become available after 17:00 New York time on the following US federal business day. These inputs drive the G3 target. Trade valuation still uses 518880 and CBA21801.
 
 ## Mutable Files
 
 `portfolio_data/` is the only mutable root:
 
 - `data_cache/{cni_growth,cni_value,nasdaq,china_bond_composite,gold}.csv`
+- `data_cache/g3_gold_usd.csv` and `data_cache/g3_fred_rates.zip`
 - `records.jsonl`
 - `outputs/latest_signal.json`
 - `outputs/latest_execution_plan.json`
@@ -179,8 +175,17 @@ date, total value, amounts and ETF mappings.
 
 ## Confirmed Holding Payload
 
+Check `status --account`. Record the verified `signal_sha256` before asking for confirmation. A plan requires an open account window, the same decision, a holding valued at its weekly close and a capture no more than 24 hours old. Use explicit CNY amounts to cents. The confirmed components must reconcile to the total within CNY 0.01. Display-only observations still use the separate 0.02 collection tolerance.
+
+For an Investment Ledger reading, use exactly three outer fields. Set `confirmed` to true only on the investor's explicit confirmation, set `signal_sha256` to the saved digest, and put the complete unchanged `portfolio.monitor_observation.v1` object in `observation`. Preserve capture time, source identity, source sync time if supplied, evidence, valuation date basis and instrument names. The authenticated web fallback uses `capture_method=chrome-dom`, the on-page valuation date and `valuation_date_basis=displayed_valuation_date`. Preserve the web source URL, Huabao source ID, complete visible evidence and the verified `holding.bond_execution_symbol` for the declared long bond. Never reclassify an accessibility probe as a DOM reading. Never merge sources.
+
+For the screenshot fallback only, use this shape with actual file name, timezone-aware capture time, recognized names and explicitly confirmed amounts.
+
 ```json
 {
+  "signal_sha256": "<digest from status>",
+  "observed_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "screenshot_path": "/absolute/path/holding.png",
   "valuation_date": "YYYY-MM-DD",
   "total_value": 100000.0,
   "asset_amounts": {
@@ -190,16 +195,29 @@ date, total value, amounts and ETF mappings.
     "china_bond_composite": 0.0,
     "gold": 0.0
   },
-  "cash_amount": 0.0,
+  "cash_amount": 100000.0,
   "non_strategy_amount": 0.0,
   "etf_names": {},
-  "screenshot_path": null,
-  "source_id": "investment-ledger-web:Ii8kkCY:huabao",
+  "source_id": "holding.png",
   "confirmed": true
 }
 ```
 
-For a confirmed Investment Ledger read, omit `screenshot_path` or set it to
-`null`. For a screenshot fallback, provide its absolute path and use its file
-name as `source_id`. Weights are always derived from amounts. The seven amounts
-must reconcile to `total_value` within CNY 0.02.
+The example represents an all-cash snapshot, not default account values. Explicitly populate all five asset amounts, cash, non-strategy amount and ETF mappings from the confirmed snapshot; do not rely on CLI zero defaults.
+
+The append-only journal stores confirmed amounts, evidence identifiers and request digest. A retry can repair the latest plan after a write interruption. Check receipts and the latest confirmed holding before using any cached plan. An explicit `acknowledge` appends a separate `portfolio.execution_ack.v1` entry. Never rewrite the original plan or model signal to represent a fill.
+
+## Non-strategy Exit Requests
+
+- Treat a user's request to stop retaining a non-strategy position as a pending liquidation instruction, not evidence that a sale occurred or proceeds are available. Preserve the confirmed actual holding, cash, observation timestamps and source identity.
+- The frozen Rev14 adapter excludes `non_strategy_amount` from investable value and does not itself create a liquidation order. Do not relabel 161119 as the 511090 strategy bond, modify the frozen release, or append a projected post-sale balance to `records.jsonl` as a real holding.
+- If estimating allocation after liquidation, label the input and output explicitly as a hypothetical post-liquidation scenario, keep the actual snapshot beside it, and derive the five strategy orders through the unchanged verified adapter. State the assumed gross proceeds, fees/price uncertainty and funds-availability prerequisite. Do not publish the scenario as an unconditional canonical account plan or claim execution.
+- When the user's changed instruction makes a prior retained-position plan unsuitable, preserve that plan in the superseded-plan archive and clearly tell the user not to execute it. Generate the next canonical account plan only from confirmed actual holdings and available funds, with a still-fresh verified signal.
+
+## Account Adaptation Verification Recipe
+
+1. Retain the source observation with `observation_id`, `observed_at`, source-sync timestamp and `valuation_date_basis`; construct a separate confirmed payload rather than overwriting the original unconfirmed observation. Confirm its observation age is below 24 hours.
+2. Save the current signal's run ID, pending identity and SHA-256, then invoke the active-release `rebalance --payload` command once. Verify the returned plan against the corresponding journal row. Keep the original source observation private.
+3. Read the saved plan and the appended record identified by its snapshot reference. Match all source amounts, total, valuation date, ETF names and source ID to the payload, and match both decision identity fields to the verified signal. Confirm the signal SHA-256 did not change.
+4. Use decimal arithmetic on adapter outputs to reconcile total buys, total sells, starting cash and cash residual. Check the sum of target amounts equals `investable_value`, which excludes retained non-strategy assets. Do not recompute or round the strategy weights to derive alternative orders.
+5. Resolve the next execution close from the signal session and its version-matched XSHG calendar. Present pending orders, retained assets and before-fee cash separately; reserve actual fees and obey trading units without silently changing the authoritative amount plan.

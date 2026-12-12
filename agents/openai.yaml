@@ -2,4 +2,4 @@ interface:
   display_name: "Portfolio Workbench"
   short_description: "分离生成策略信号，或从投资账本华宝账户计算调仓金额"
   brand_color: "#2F6F73"
-  default_prompt: "使用 $portfolio-workbench：信号模式生成账户无关正式信号；监控优先通过 macOS 原生 Chrome 辅助功能文字读取华宝，不连接调试器，只保存未确认观察。经批准的公开 Pages 监控允许模型独立更新，持仓失败保留标旧历史且暂停偏差判断。账户金额适配仍使用 Chrome DOM 或用户确认截图，并在确认持仓后执行。"
+  default_prompt: "使用 $portfolio-workbench 先只读核验本周模型和执行期限。查询模型不读持仓。账户请求先查计划与回执，按需通过 MCP 读取华宝，失败后只尝试一次网页，最后用截图。持仓确认后生成金额，实际执行结果单独记录。"

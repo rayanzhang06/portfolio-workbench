@@ -1,20 +1,38 @@
 ---
 name: portfolio-workbench
-description: Use for production portfolio signals, scheduled monitor updates, current actual holdings, or concrete CNY rebalance amounts. Keep signals account-independent. Read only Investment Ledger “华宝” through MCP first; attempt the existing web reader once only after MCP fails. Keep account confirmation separate. Validate freshness and consistency.
+description: Use for production portfolio signals, scheduled monitor updates, current actual holdings, concrete CNY rebalance amounts, or questions about the registered Workbench strategy such as Rev14. Keep signals account-independent. Read only Investment Ledger “华宝” through MCP first; attempt the existing web reader once only after MCP fails. Keep account confirmation separate. Validate freshness and consistency.
 ---
 
 # Portfolio Workbench
 
 ## Purpose
 
-This skill has exactly two user-facing functions:
+Start with a read-only check. Use the mode requested by the investor.
 
-1. Signal Mode: generate and validate the current account-independent strategy signal.
-2. Account Mode: convert explicitly confirmed actual-account holdings into concrete rebalance amounts.
+1. Signal Mode checks weekly availability and explains the account-independent signal. Generate it only during the designated window.
+2. Account Mode checks plan status, adapts a confirmed holding to amounts, or records a separately confirmed execution result.
+
+Regular strategy publication, the Hermes weekly report and the online Workbench use one weekly production snapshot. The update starts Sunday at 09:00 Asia/Singapore and uses the last actual XSHG session of that Monday–Sunday week. Skip a week with no sessions. A weekly signal request authorizes Signal Mode only. Outside the Sunday window, explain the dated verified weekly snapshot or report that the next weekly update is pending. A follow-up asking how to rebalance enters Account Mode using the existing signal when it remains fresh and authority-valid; do not rerun the model merely to calculate account amounts.
+
+Signal Mode also supports read-only explanations of model weights, weekly Z scores, drawdown and asset correlations. Use the verified current weekly signal and analyze its bound run artifacts or hash-matched input snapshot without replaying strategy decisions. Label model statistics separately from actual-account statistics, and state each statistic's own observation date. For the analysis recipes and interpretation boundaries, read [references/model-risk-diagnostics.md](references/model-risk-diagnostics.md).
+
+When the user invokes this strategy, do not substitute a generic allocation or discretionary trade amounts if execution or validation is blocked. Report the blocker without turning it into a claim that the strategy recommends holding. Keep risk contribution, capital allocation, model price-drift weights and newly instructed targets distinct; inspect the relevant weekly event before explaining why a rebalance did or did not trigger.
 
 Always use the project package `portfolio_workbench` as the execution source. Do not reimplement strategy math in the prompt, do not use the retired Workbench web UI, and do not import code or runtime files from `portfolio-dev/`. The external Investment Ledger page below is a read-only account-data source, not a strategy runtime.
 
-The rev13 release directory is immutable. Its production workbench natively prevents Signal Mode from reading account history and makes Account Mode consume the already verified signal. The canonical script calls this frozen release directly and must never change or replay the Nautilus strategy path.
+The production release directory is immutable. Signal Mode has no account inputs. Account Mode consumes the already verified signal. Use `scripts/portfolio_active_release.py` to dispatch both operations to the frozen active release.
+
+## Read-only first
+
+Run from the investment project using its Python.
+
+```bash
+.venv/bin/python scripts/portfolio_active_release.py status
+```
+
+Use `status --account` only for an account request. It also reads local plan and receipt records. Neither call refreshes market data or opens Investment Ledger. Lead with the one action needed, the model date, and the next update or execution deadline in Singapore time. A successful validation is separate from `weekly_current` and `account_window_open`. Never read out old targets as current. Report earlier source dates separately. When either authority or the weekly check fails, do not offer a trade. If a regular refresh is due, follow Signal Mode and check status again. Outside that window wait for the next update.
+
+For maintenance, run `.venv/bin/python -B scripts/portfolio_check.py` after changes and report only failures, changed behavior and decisions needed. This offline check never approves a release or publishes a page. Never start it for routine portfolio questions.
 
 ## NautilusTrader Authority Gate
 
@@ -22,19 +40,14 @@ This gate has highest priority over every flow below.
 
 1. Read `<project-root>/strategy_channels.json` before running `signal` or `rebalance`.
 2. Continue only when the active `production` channel declares `status=active`, `framework.name=NautilusTrader`, `framework.version=1.230.0`, `framework.runtime=BacktestNode+ParquetDataCatalog`, and a `run_manifest_field`.
-3. Production is active at rev13. Continue only when `strategy_channels.json` points to the exact self-contained rev13 release. Rev12, rev11 and rev4 are rollback-only and their cached outputs must never be displayed as current.
-4. After the production run writes `latest_signal.json`, run:
-
-```bash
-"<project-root>/.venv/bin/python" "<project-root>/scripts/verify_nautilus_authority_v2.py" --project-root "<project-root>" --artifact "<project-root>/portfolio_data/outputs/latest_signal.json" --artifact-channel production
-```
-
+3. Match the active channel revision, strategy ID, entrypoint and manifest to the production contract below. Treat `dev` and `staged_production` as candidate evidence. In Codex, Claude and Hermes, live signals, scheduled publication and confirmed account plans use only the verified active `production` release.
+4. The status, weekly and account entry points call the independent `scripts/verify_nautilus_authority_v2.py` validator on the production envelope and its two runs. The cross-channel CLI is for maintenance. An invalid channel or validator failure stops the operation.
 5. Show or adapt the signal only when the validator returns `status=passed`. The signal's `portfolio.nautilus_run.v1` must bind the production release, Nautilus version, input/calendar/catalog/config digests, reference run, and event/fill/position/result digests. A screenshot or confirmed holding may change only the account amount plan, never that signal or its run manifest.
-6. Amount adaptation must call `portfolio_workbench.nautilus_production_rev13.account_adapter:build_execution_plan` with the verified signal path and one confirmed snapshot. Do not call legacy `PortfolioWorkbench.daily_signal` or enable its migration-oracle test path.
+6. Invoke the active-release `rebalance` command with one confirmed snapshot. It dispatches to the frozen release's account adapter and binds that plan to the verified production signal.
 
 ## Account Holding Source
 
-### MCP first (2026-11-14; supersedes older source ordering below)
+### MCP first
 
 In Codex, Hermes, interactive Account Mode and scheduled display monitoring, first run:
 
@@ -48,6 +61,8 @@ The shared command calls the official TZZB MCP through the persisted Codex OAuth
 
 The owner confirms MCP returns current data. If the provider omits valuation date, assign the latest completed XSHG session and record `valuation_date_basis=user_confirmed_mcp_current`; never claim this date was returned by the server. Preserve actual `observed_at` and `lastSyncTime` separately. The 24-hour observation expiry remains in force. MCP source identity is `investment-ledger-mcp:51851595:huabao`; never label it as browser evidence.
 
+A recent MCP observation or source-sync timestamp does not independently prove that the returned amounts are current. If the user supplies a latest holding screenshot whose amounts differ, treat MCP freshness/consistency as unproven for that acquisition. Explain the mismatch, extract the screenshot as a separate source, reconcile full holdings plus cash to its total, and obtain one confirmation of the exact amounts, account identity, proposed valuation date/time, absent instruments and absence of subsequent changes. Do not blend sources or reuse an earlier confirmation for changed amounts. Do not present an assigned session date or a relative “刚刚更新” label as a server-returned valuation date. Do not reuse amount plans based on the contradicted snapshot; the verified account-independent strategy signal remains unchanged.
+
 If and only if this invocation fails (including authentication, transport, identity, completeness or consistency failure), attempt the existing web reader once per acquisition request: native Chrome AX for display monitoring, the host's existing Chrome DOM adapter for Account Mode. The steps below describe this fallback only. Do not reload/retry or switch browser adapters for a second web attempt within the same request. If that attempt fails, report the blocker and retain the existing model-independent/stale-account behavior; Account Mode may request a user-confirmed screenshot under its existing confirmation policy. A later user-requested acquisition starts a new request.
 
 
@@ -60,17 +75,17 @@ Use this section in Account Mode or an explicitly authorized display-only monito
    Open a new controlled tab directly to `https://tzzb.10jqka.com.cn/pc/index.html#/myAccount/a/Ii8kkCY`. Read only visible page state. Do not inspect cookies, local storage, passwords, browser profiles, or session stores; do not call private page APIs or network endpoints. If browser access requires a broader origin-level permission than the user has approved, stop and explain the exact scope; do not switch surfaces or bypass a rejected permission.
 2. Require both the visible active `华宝` tab and the route `https://tzzb.10jqka.com.cn/pc/index.html#/myAccount/a/Ii8kkCY` before reading any amount. If redirected to the legacy landing route `/pc/index.html#/myAccount/a/6O2MaGg`, select `华宝` before extraction. After every reload or navigation, confirm both signals again. Never read account amounts from `汇总持仓`, `我的账户`, `爱基金`, or `平安`, even when one of those tabs is the landing view or shows numeric values.
 3. Determine the latest completed XSHG session. Accept the web holding only when its displayed update/valuation date reaches that session. On Monday before the XSHG close, the required date is the previous XSHG trading day, normally Friday.
-4. Extract only explicitly displayed values from `华宝`: valuation/update date, total assets, the five strategy-asset amounts, cash, non-strategy positions within that account, instrument names, and recognition notes. Treat an absent strategy asset as zero only when the complete unfiltered holding list is visibly present, every displayed row has been extracted, and the recognition note records that the asset was absent from that complete list. Otherwise ask instead of inferring. Do not derive a missing total or cash balance from a rounded position ratio, and do not supplement the snapshot with values from another tab.
+4. Extract only explicitly displayed values from `华宝`: valuation/update date, total assets, all declared strategy-asset amounts, cash, non-strategy positions within that account, instrument names, and recognition notes. Treat an absent strategy asset as zero only when the complete unfiltered holding list is visibly present, every displayed row has been extracted, and the recognition note records that the asset was absent from that complete list. Otherwise ask instead of inferring. Do not derive a missing total or cash balance from a rounded position ratio, and do not supplement the snapshot with values from another tab.
 5. Apply the Account Consistency Gate below. Treat a gate failure as unavailable account data, not as a real zero balance.
-6. When the page is accessible but its data is missing, stale, inconsistent, or not synchronized, lead with `需要你操作：访问投资账本app，等待账户数据更新后告诉我继续。` After the user says the update is complete, reload the original URL, select `华宝`, and retry.
-7. When the page requires authentication or the session expired, lead with `需要你操作：请在当前 Chrome 中登录投资账本账号，完成后告诉我继续。` Never ask for, read, or enter the user's credentials. After the user says login is complete, reload the original URL, select `华宝`, and retry.
-8. Request a holding screenshot when the host's authenticated Chrome adapter is unavailable, the visible DOM remains incomplete or unreadable, or the Investment Ledger page still fails after the applicable manual update or login step and retry. Do not insert screenshot/coordinate computer control between these two source levels. When a Hermes session lacks the required browser tools or cannot reach its configured CDP browser before navigation starts, lead with `当前 Hermes 会话缺少 Chrome 账户读取能力，因此无法开始读取投资账本。` Then ask the user to upload and confirm a complete `华宝` holding screenshot. Use `需要你操作：投资账本读取仍失败，请上传并确认最新持仓截图。` only after page access actually started and then failed.
+6. When the single web fallback is accessible but its data is missing, stale, inconsistent, or not synchronized, lead with `需要你操作：访问投资账本app，等待账户数据更新后告诉我继续。` Stop this acquisition request. After the user confirms the update, start a new acquisition request with MCP first rather than automatically retrying the browser.
+7. When the single web fallback requires authentication or the session expired, lead with `需要你操作：请在当前 Chrome 中登录投资账本账号，完成后告诉我继续。` Never ask for, read, or enter the user's credentials. Stop this acquisition request; after the user completes login, start a new request with MCP first and permit at most one web fallback if MCP still fails.
+8. Only after MCP fails, request a holding screenshot when the host's authenticated Chrome adapter is unavailable or the single web fallback is incomplete or unsuccessful. Do not insert screenshot/coordinate computer control into the web-reading attempt. If the web attempt requires manual sync or login, report that action and await a new user-requested acquisition rather than retrying in the same request. When a Hermes session lacks the required browser tools or cannot reach its configured CDP browser before navigation starts, lead with `当前 Hermes 会话缺少 Chrome 账户读取能力，因此无法开始读取投资账本。` Then ask the user to upload and confirm a complete `华宝` holding screenshot. Use `需要你操作：投资账本读取仍失败，请上传并确认最新持仓截图。` only after page access actually started and then failed.
 
 ### Display-only monitor refresh
 
-For an authorized display-only monitor refresh, read `<project-root>/docs/strategy-monitor-pages.md`. The owner explicitly approved public GitHub Pages holdings and independent model/account updates on 2026-09-19; this site is not private. Apply the same Huabao identity, date, full-list and amount checks, but save only an unconfirmed `portfolio.monitor_observation.v1` through `scripts/strategy_monitor_observation.py`. Do not write `records.jsonl`, confirm holdings, run `rebalance`, or create a trade plan. A failed account read must be reported but does not stop account-independent model refresh. A newly refreshed, authority-verified model may publish with the last published holdings explicitly marked stale (original dates retained; no current model amounts or deviations), or with no account data. Historical holdings are never a fresh observation. Model freshness/authority failures still stop new model publication. Use `scripts/run_strategy_monitor_daily.py` for a bounded scheduled tick; it delegates to the durable Pages publisher and retries only eligible transient failures. Verify online snapshot and calendar hashes; report model and account outcomes separately.
+For an authorized display-only monitor refresh, read `<project-root>/docs/strategy-monitor-pages.md`. The owner explicitly approved public GitHub Pages holdings and independent model/account updates on 2026-09-19; this site is not private. Apply the same Huabao identity, date, full-list and amount checks, but save only an unconfirmed `portfolio.monitor_observation.v1` through `scripts/strategy_monitor_observation.py`. Do not write `records.jsonl`, confirm holdings, run `rebalance`, or create a trade plan. A failed account read must be reported but does not stop account-independent model refresh. A newly refreshed, authority-verified model may publish with the last published holdings explicitly marked stale (original dates retained; no current model amounts or deviations), or with no account data. Historical holdings are never a fresh observation. Model freshness/authority failures still stop new model publication. Use `scripts/run_strategy_monitor_weekly.py` for a scheduled tick. The Sunday 09:00 run and 10:00, 11:00 and 12:00 retry ticks share one cutoff. The publisher and Hermes reuse the same authority-verified weekly signal. Verify online snapshot and calendar hashes; report model and account outcomes separately.
 
-The display deadline is next morning 08:30 Asia/Singapore; this is a monitoring SLA, not a change to the production latest-completed-XSHG-session gate. Keep pending validated publication packages for retry instead of recomputing after a deployment/network failure. Never publish private evidence, credentials, source routes or account plans. The approved native standalone AX collector remains a feasibility prototype until exact route, selected tab, full table, dates and reconciliation pass repeatable acceptance; a successful permission probe alone is not a working holdings collector. Do not switch to local scheduling until that acceptance is recorded. The existing heartbeat remains the trigger during this transition.
+Show the dated weekly snapshot until the next scheduled weekly release for a week with XSHG sessions. The collection expiry and latest-completed-session gate still apply to generating a new account amount plan. Keep pending validated publication packages for retry instead of recomputing after a deployment/network failure. Scheduled monitor publication exports its display snapshot. On 2026-12-09 the owner approved public display of the latest verified Huabao rebalance amounts, including expired amounts with a visible status, through the separate Account Mode publication step. Keep trade records, source routes, credentials and private evidence out of public files. The approved native standalone AX collector remains a feasibility prototype until exact route, selected tab, full table, dates and reconciliation pass repeatable acceptance; a successful permission probe alone is not a working holdings collector. Do not switch to local scheduling until that acceptance is recorded. The existing heartbeat remains the trigger during this transition.
 
 Only after MCP fails, attempt Chrome's native accessibility text once for this display-only flow. Use `mcp__cua_repl.js` with `cua.getApp("com.google.Chrome")`, then `app.getAXState()`. This reads the ordinary Chrome window without attaching a browser debugger. Do not use `cua.createBrowserTab`, browser DOM/Playwright or CDP on the ledger in the same flow: the website may replace its content when a debugger attaches. If the correct Huabao page is already visible, use a normal reload; otherwise use native Chrome shortcuts to open a new tab and type the exact Huabao URL. Inspect fresh accessibility state after each action. Check both the address bar and the selected Huabao tab; a native screenshot may verify the selected-tab appearance only when accessibility text omits selection, but all amounts and dates must come from text. Extract the complete table through its total row, including visible cash and total. Set `capture_method=macos-accessibility-chrome`. Do not inspect unrelated tabs or apps, manipulate detection scripts, disable protections, or use private APIs. Missing macOS accessibility permission, a locked desktop, login failure, incomplete text or inconsistent values stops the account update and requires a specific failure report; continue the independent model pipeline under the approved display-only policy above.
 
@@ -100,11 +115,11 @@ Lead with exactly one concise primary action, chosen in this order:
 
 1. Authority or freshness validation failed → `暂停操作：当前信号未通过验证。`
 2. Cache confirmation is required → `需要你确认：是否使用截至 [date] 的本地缓存？`
-3. Newly read Chrome-DOM holdings or a fallback screenshot are not confirmed → `需要你确认：以下持仓信息是否准确？`
+3. Newly read MCP or Chrome-DOM holdings, or a fallback screenshot, are not confirmed → `需要你确认：以下持仓信息是否准确？`
 4. Investment Ledger needs a manual sync → `需要你操作：访问投资账本app，等待账户数据更新后告诉我继续。`
 5. Investment Ledger needs authentication → `需要你操作：请在当前 Chrome 中登录投资账本账号，完成后告诉我继续。`
 6. Hermes lacks the required browser runtime before page access starts → `当前 Hermes 会话缺少 Chrome 账户读取能力，因此无法开始读取投资账本。` Then request a complete `华宝` holding screenshot.
-7. Investment Ledger access started but still fails after the applicable retry → `需要你操作：投资账本读取仍失败，请上传并确认最新持仓截图。`
+7. Investment Ledger access started but the single web fallback failed → `需要你操作：投资账本读取仍失败，请上传并确认最新持仓截图。`
 8. A verified plan has `account_action=TRADE` and `status=pending` → `需要你操作：按下表调仓（尚未执行）。`
 9. A verified plan has `account_action=HOLD` and `status=satisfied` → `当前无需操作。`
 
@@ -120,90 +135,75 @@ Do not routinely display `目标仓位是否更新`, raw `HOLD` / `TRADE` / `pen
 ## Signal Mode
 
 1. Locate the investment project root and read the nearest `AGENTS.md`.
-2. Pass `NautilusTrader Authority Gate`, then run:
+2. Pass `NautilusTrader Authority Gate`. Reuse the verified current weekly signal. For an update due on Sunday, run
 
 ```bash
-"<project-root>/.venv/bin/python" "<project-root>/scripts/portfolio_active_release.py" --project-root "<project-root>" signal
+"<project-root>/.venv/bin/python" "<project-root>/scripts/refresh_strategy_monitor.py" --signal-only
 ```
 
-3. Before strategy computation, refresh all five production caches and require their common data end to equal `latest_completed_xshg_session`. At Monday 09:00 Beijing time this is the previous XSHG trading day, normally Friday. The rev13 freshness gate is authoritative; an unfinished current session, missing common close, excessive forward-fill staleness, or mixed cache generation is blocking.
+3. The shared weekly entrypoint refreshes the active release once or reuses an independently verified production run from the same week with a successful refresh. All declared orderable prices must share a data end equal to both the weekly cutoff and `latest_completed_xshg_session` during the Sunday window. At Monday 09:00 Beijing time this is the previous XSHG trading day, normally Friday. An unfinished current session, missing common close, excessive forward-fill staleness, or mixed cache generation is blocking.
 4. Present `market_refresh.message` first when refresh fails. In an unattended scheduled run, stop without `--no-refresh`, do not publish a conclusion from cache, and report the missing required session. In an interactive run only, a usable cache may be retried with `--no-refresh` after explicit user confirmation.
-5. After the authority validator passes, present only data end, strategy action and reason, exact five-asset target weights, execution date when available, and actionable warnings.
+5. Capture verbose runtime output to a scratch log; after success, summarize the persisted `latest_signal.json` rather than printing the run manifest or calendar history. After the authority validator passes, present only data end, strategy action and reason, the declared target weights, execution date when available, and actionable warnings. When resolving a next-session execution date, use the run-bound XSHG calendar and verify the installed calendar version matches the manifest; a Sunday delivery time is not the strategy decision time.
 
 `signal` writes only the account-independent decision to `portfolio_data/outputs/latest_signal.json`. It must not read `portfolio_data/records.jsonl`, open Investment Ledger, call the account adapter, or create a new account plan. Any prior `latest_execution_plan.json` is archived under `superseded_execution_plans/` when the new signal is published. Actual holdings must never feed back into the strategy signal.
 
 ## Account Mode
 
-1. Require an existing `latest_signal.json` whose authority validation passes and whose data end equals the latest completed XSHG session. If it is missing or stale, complete Signal Mode first; do not regenerate the strategy inside `rebalance`.
+1. Check `status --account` first. Require `account_window_open=true` for a new plan and an existing `latest_signal.json` whose authority validation passes and whose data end equals the latest completed XSHG session. If it is missing or stale, generate it through Signal Mode during the Sunday update window. Outside that window report that the next weekly signal is required. The account adapter consumes an existing verified signal.
 2. Apply `Account Holding Source` and its consistency gate. Continue directly to a screenshot only after the authenticated Chrome adapter fallback condition is met.
-3. Extract valuation date, total assets, the five strategy-asset amounts, cash, non-strategy positions, ETF names, and recognition notes from the selected source. Ask when a material field is unreadable; do not infer missing amounts from rounded percentages.
+3. Extract valuation date, total assets, all declared strategy-asset amounts, cash, non-strategy positions, ETF names, and recognition notes from the selected source. Ask when a material field is unreadable; do not infer missing amounts from rounded percentages.
 4. Confirm the actual Nasdaq/QDII instrument before assigning overseas equity. Do not map an S&P 500 fund to Nasdaq without explicit approval.
-5. Default mappings:
-   - `成长ETF易方达` → `cni_growth`
-   - `价值ETF易方达` → `cni_value`
-   - confirmed Nasdaq/QDII fund → `nasdaq`
-   - `鹏扬30年国债ETF（511090）` → `china_bond_composite`
-   - `易方达新综债LOF（161119）` → `non_strategy`。保留该持仓时，从可调度策略本金中扣除其金额。
-   - `黄金9999` or confirmed domestic gold ETF → `gold`
+5. Read the active release's product mappings from `scripts/portfolio_assets.py` through `account_products`. For Rev14 the old 161119 belongs to non-strategy assets. Only 511090 belongs in the long-bond row. Unknown products or currencies block the account operation.
 6. Lead with `需要你确认：以下持仓信息是否准确？`, then show one confirmation table with `资产类别`, `ETF名称`, `实际金额 CNY`, `当前权重 %`, `识别备注` and a compact source/update-date line.
-7. Calculate weights from amounts divided by total assets. Never accept user-entered weights.
-8. Save and generate amounts only after explicit confirmation. For an Investment Ledger read, omit `screenshot_path`; retain `investment-ledger-mcp:51851595:huabao` for MCP or `investment-ledger-web:Ii8kkCY:huabao` for the single web fallback. For a fallback screenshot, include its absolute path and source name. Write the confirmed values to a UTF-8 JSON payload and run:
+7. Calculate weights from amounts divided by total assets. Never accept user-entered weights. In one confirmation request, include the account identity, reconciled amounts, exact proposed valuation date, absence of unreflected trades/cash flows, and any retained non-strategy position. If MCP omitted the valuation date, distinguish the assigned session from observation and source-sync timestamps; do not present the assigned session as server-returned. If a screenshot shows only a relative update age, do not equate that timestamp with its valuation session. Treat an unambiguous affirmative reply to this complete request as sufficient for that snapshot; do not ask for the same confirmation again. Reacquire and reconfirm if the observation expires or relevant account facts change.
+8. After one explicit confirmation, bind the exact observation to the `signal_sha256` returned by status before confirmation. Follow [the confirmed payload contract](references/data_contract.md#confirmed-holding-payload). Keep the temporary file private, use an exclusive path with mode 0600 and remove it after successful read-back. The example path below is illustrative.
 
 ```bash
 "<project-root>/.venv/bin/python" "<project-root>/scripts/portfolio_active_release.py" --project-root "<project-root>" rebalance --payload "/tmp/holding-payload.json"
 ```
 
-9. After saving, apply `User Action First`. If rebalancing is required, present each asset's current amount, target amount, buy/sell amount, and ETF name. Show cash and non-strategy residuals separately. If no trade is required, say `当前无需操作。` and stop.
+9. Read back `latest_execution_plan.json` and its matching appended record before presenting it. Verify the decision run and pending identity match the verified signal; the snapshot ID matches the record; the persisted source ID, valuation date, total, all amounts and ETF mappings match the confirmed payload; and the signal file digest is unchanged. A successful CLI exit alone is insufficient. Apply `User Action First`: show each asset's current, target and buy/sell amount, with cash and non-strategy residuals separately. Reconcile net buys against available cash plus sells; when theoretical targets consume all cash, label the cash residual as before actual fees and warn to reserve fees and respect trade units rather than silently changing adapter orders. Derive any stated execution date from the bound signal/run and XSHG calendar, never from a weekday guess or the snapshot date. Keep the plan pending until actual execution is acknowledged.
 
-`rebalance` consumes the verified `latest_signal.json`; it does not refresh market data or generate another strategy signal.
+10. Once the confirmed Huabao plan has passed read-back verification, publish the approved amount display by running `"<project-root>/.venv/bin/python" "<project-root>/scripts/publish_strategy_monitor_pages.py" --publish-rebalance`. This only covers the previously approved Huabao asset set and date metadata. Never export a screenshot, an execution receipt or a new asset set. Skip public publication for a screenshot. Wait for the public read-back. The page is a dated display. Check local status before execution because public data may predate a receipt or a later holding. If the plan is satisfied, show `当前无需操作。` once the page has the updated plan status.
+
+`rebalance` consumes the verified `latest_signal.json`; it does not refresh market data or generate another strategy signal. For the explicit payload shape and step-by-step persistence checks, read [references/data_contract.md](references/data_contract.md).
 
 The confirmed flow appends `portfolio_data/records.jsonl` and writes `latest_execution_plan.json` without modifying `latest_signal.json`. It copies a file under `portfolio_data/uploads/screenshots/` only for the screenshot fallback; a confirmed Investment Ledger read is audited by `source_id` without creating a synthetic screenshot.
 
-## Current Production Boundary
+## Execution receipts
 
-Strategy ID:
+When the investor explicitly reports an identified pending plan as executed, partly executed or not executed, record just that outcome with the actual plan ID and one result.
 
-```text
-equity_b0nqcg_rb45_45_2_8_cba21801_ewma20hl_t1_b0c2afirstbreachz2h8_weekly_xshgcal_noinsurance_basegate5_uncapped_exact
+```bash
+.venv/bin/python scripts/portfolio_active_release.py acknowledge --plan-id PLAN_ID --result partial --confirmed
 ```
 
-Production revision: `13`.
+Allowed results are `executed`, `partial`, `not_executed`. Never infer execution from a screenshot or a holding change. Read back `status --account` for the latest plan. An acknowledged plan cannot be issued again. After a partial execution, reacquire and confirm actual holdings before preparing remaining amounts. Do not infer quantities or send orders. For a write interruption, retry only the exact confirmed request within its validity window.
 
-Production status: active NautilusTrader release.
+## Current Production Boundary
 
-Rev13 has no historical activation waiver. Every production signal must reach the latest completed XSHG session.
+Strategy ID
 
-### 1. B0 and risk-budget base
+```text
+a2_nasdaq_g3_equal_risk_ewma20_weekly_t1_execution_filter_5pct
+```
 
-- Bond model inputs use the CBA21801 ChinaBond 30-year Treasury wealth index.
-- B0 uses the 40-day growth-minus-value return spread and MA250/sample-SD250 Z score. The first weekly outward breach below −2σ selects growth; above +2σ selects value. Exit at zero or after eight weekly observations.
-- The joint risk budget assigns B0, Nasdaq, CBA21801 and gold target contributions of 45%, 45%, 2% and 8%.
-- Covariance: zero-mean EWMA over all jointly valid returns through the previous completed XSHG session, with a 20-trading-day half-life and minimum 60-return warm-up. Before the first non-fallback weekly result, the model stays in cash.
-- No single-asset cap.
+Production revision: `14`.
 
-### 2. Rebalance gate
+Production status is active NautilusTrader. The entrypoint is `portfolio_workbench/nautilus_production_rev14/cli.py`. The release manifest is `portfolio_workbench/nautilus_production_rev14/release_manifest.json`.
 
-- The 5% gate compares only aggregate B0, Nasdaq, bonds and gold on the XSHG weekly signal close.
-- A B0 growth/value switch is executed independently of the aggregate gate while preserving current B0 total weight.
-- Signals execute at the next XSHG session close.
+- A2 keeps C2-A with a neutral growth/value mix of 40/60. A2, Nasdaq and G3 each receive one third of target risk. G3 rotates between gold and CBA21801.
+- The target engine calculates a complete weekly five-asset target using EWMA20 through the prior completed XSHG session. The independent execution layer batches changes when half the sum of absolute asset weight gaps reaches 5%. First build is exempt. Execution is at the next XSHG session close, with a 0.0001 fee on each side.
+- Every production signal requires the latest completed XSHG session and validated G3 inputs. Account amounts use a confirmed snapshot through the approved active adapter.
 
-### 3. Insurance
-
-- Disabled. The artifact role name `protected` denotes a no-insurance mirror only.
-
-### Execution
-
-- Initialize once from 100% model cash, then preserve the continuous path.
-- Decision at XSHG close + 2ns; frozen target executes no earlier than the next session close + 1ns.
-- Long-only, 1x leverage, price precision 8 and size precision 12.
-- Model NAV applies 0.0001 to buy notional and 0.0001 to sell notional.
+For the exact rules, see [the Rev14 contract](references/data_contract.md#active-production-rev14-strategy). For rationale, historical cutoffs and the G3 comparisons, see [Rev14 research evidence](references/rev14-research.md).
 
 ## Data Contract
 
 Mutable workbench data stays under `portfolio_data/`:
 
-- `data_cache/*.csv`: five production-owned asset caches.
-- `records.jsonl`: confirmed holding snapshots and their amount plans.
+- `data_cache/`: five production-owned price caches and the G3 gold and FRED inputs.
+- `records.jsonl`: confirmed holding snapshots with plans, and separate execution receipts.
 - `outputs/latest_signal.json`: latest account-independent shadow-strategy decision, including its normalized decision identity.
 - `outputs/latest_execution_plan.json`: latest account action, referencing one strategy decision and one confirmed holding snapshot.
 - `uploads/screenshots/`: copied confirmed screenshots from the fallback path only.
@@ -215,7 +215,7 @@ Historical `config_events.jsonl` may remain on disk as inert audit data. It is n
 ## Safety And Boundaries
 
 - Keep one explicit confirmation gate for both Investment Ledger reads and fallback screenshots.
-- Use MCP first, then at most one authenticated Chrome DOM fallback (current Codex browser DOM adapter, legacy `chrome:control-chrome`, or Hermes native browser tools through the dedicated CDP profile), then a user-confirmed screenshot. Display-only monitoring may instead use the scoped native Chrome accessibility path above. Never turn monitor observations into confirmed account plans.
+- Use MCP first, then at most one authenticated Chrome DOM fallback (current Codex browser DOM adapter, legacy `chrome:control-chrome`, or Hermes native browser tools through the dedicated CDP profile), then a user-confirmed screenshot. The native Chrome accessibility prototype remains outside the production path. Never turn monitor observations into confirmed account plans.
 - Do not invent unreadable amounts, dates, or ETF mappings.
 - Do not present a stale prior amount plan as current.
 - Warnings are advisory; validation failure stops generation.
