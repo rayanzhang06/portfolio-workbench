@@ -16,9 +16,9 @@ rebalance --payload <confirmed-holding-json>
 acknowledge --plan-id PLAN_ID --result executed|partial|not_executed --confirmed
 ```
 
-Signal and rebalance require active production revision 14, NautilusTrader 1.230.0,
+Signal and rebalance require active production revision 15, NautilusTrader 1.230.0,
 and an exact release binding to
-`portfolio_workbench/nautilus_production_rev14/release_manifest.json`. The
+`portfolio_workbench/nautilus_production_rev15/release_manifest.json`. The
 complete `portfolio.nautilus_run.v1` and signal envelope must pass
 `scripts/verify_nautilus_authority_v2.py` before publication or account
 adaptation. Production rev4 is rollback-only and cannot generate a new signal.
@@ -30,13 +30,13 @@ does not read `records.jsonl` or call the account adapter. `rebalance` consumes
 the already published and validator-passed `latest_signal.json`; it does not
 refresh market data or generate another strategy run.
 
-This separation is native to the frozen Rev14 production workbench. Files under
-`portfolio_workbench/nautilus_production_rev14/` and their release manifest stay
+This separation is native to the frozen Rev15 production workbench. Files under
+`portfolio_workbench/nautilus_production_rev15/` and their release manifest stay
 byte-for-byte immutable; all strategy computation originates from that
 validated release.
 
 The production account adapter is
-`portfolio_workbench.nautilus_production_rev14.account_adapter:build_execution_plan`.
+`portfolio_workbench.nautilus_production_rev15.account_adapter:build_execution_plan`.
 It consumes one verified signal path and one confirmed holding snapshot. It
 cannot recalculate the strategy or modify the signal.
 
@@ -115,13 +115,13 @@ validated model artifacts and file hashes for resumable deployment. Display SLA
 (next morning 08:30) does not relax production freshness. Native standalone AX
 collection is a prototype; retain the heartbeat trigger until full acceptance.
 
-## Active Production Rev14 Strategy
+## Active Production Rev15 Strategy
 
 ```text
 a2_nasdaq_g3_equal_risk_ewma20_weekly_t1_execution_filter_5pct
 ```
 
-- Production revision is 14. A2 keeps the C2-A style switch with 40% growth and 60% value in neutral state. A2, Nasdaq and G3 each target one third of portfolio risk.
+- Production revision is 15. A2 keeps the C2-A style switch with 40% growth and 60% value in neutral state. A2, Nasdaq and G3 each target one third of portfolio risk.
 - G3 rotates between gold and CBA21801 according to its USD gold momentum, rate and 60-day volatility inputs. The account maps CBA21801 to 511090.
 - The target engine uses a zero-mean EWMA with a 20-session half-life. It needs 60 valid returns and uses data through the previous completed XSHG session. Its weekly targets are independent of the executable portfolio.
 - The execution engine first builds from cash. Later batches require half the sum of absolute weight gaps across the five assets to reach 5%. The rule covers A2 and G3 internal changes as well as changes between sleeves. The model executes at the next XSHG close, with a fee of 0.0001 on buys and sells. There is no insurance or leverage.
@@ -140,18 +140,18 @@ See [Rev14 research evidence](rev14-research.md) and `<project-root>/docs/rev14-
 The common mainland session calendar is authoritative. ETF observations may be
 forward-filled for at most two common sessions. An unfinished current session,
 missing latest completed session, excessive staleness, or calendar conflict is
-a hard failure. The active Rev14 channel has no historical activation waiver.
+a hard failure. The active Rev15 channel has no historical activation waiver.
 
 ## G3 signal inputs
 
-Rev14 refreshes `g3_gold_usd.csv` from GoldPrice.com and `g3_fred_rates.zip` from FRED with the production price inputs. Gold observations are considered available at 14:00 Shanghai time on the following calendar day. The DGS6MO, DGS1, DGS2 and DFF observations become available after 17:00 New York time on the following US federal business day. These inputs drive the G3 target. Trade valuation still uses 518880 and CBA21801.
+Rev15 refreshes `g3_gold_usd.csv` from GoldPrice.com and four original `g3_fred_<series>.json` responses from the official FRED API v1 with the production price inputs. The API key is read from `FRED_API_KEY` or the private 0600 `~/.config/portfolio-workbench/fred-api-key` file. The source manifest records the series and request parameters without the key. Gold observations are considered available at 14:00 Shanghai time on the following calendar day. The DGS6MO, DGS1, DGS2 and DFF observations become available after 17:00 New York time on the following US federal business day. These inputs drive the G3 target. Trade valuation still uses 518880 and CBA21801.
 
 ## Mutable Files
 
 `portfolio_data/` is the only mutable root:
 
 - `data_cache/{cni_growth,cni_value,nasdaq,china_bond_composite,gold}.csv`
-- `data_cache/g3_gold_usd.csv` and `data_cache/g3_fred_rates.zip`
+- `data_cache/g3_gold_usd.csv` and four `data_cache/g3_fred_<series>.json` files
 - `records.jsonl`
 - `outputs/latest_signal.json`
 - `outputs/latest_execution_plan.json`
@@ -210,7 +210,7 @@ The append-only journal stores confirmed amounts, evidence identifiers and reque
 ## Non-strategy Exit Requests
 
 - Treat a user's request to stop retaining a non-strategy position as a pending liquidation instruction, not evidence that a sale occurred or proceeds are available. Preserve the confirmed actual holding, cash, observation timestamps and source identity.
-- The frozen Rev14 adapter excludes `non_strategy_amount` from investable value and does not itself create a liquidation order. Do not relabel 161119 as the 511090 strategy bond, modify the frozen release, or append a projected post-sale balance to `records.jsonl` as a real holding.
+- The frozen Rev15 adapter excludes `non_strategy_amount` from investable value and does not itself create a liquidation order. Do not relabel 161119 as the 511090 strategy bond, modify the frozen release, or append a projected post-sale balance to `records.jsonl` as a real holding.
 - If estimating allocation after liquidation, label the input and output explicitly as a hypothetical post-liquidation scenario, keep the actual snapshot beside it, and derive the five strategy orders through the unchanged verified adapter. State the assumed gross proceeds, fees/price uncertainty and funds-availability prerequisite. Do not publish the scenario as an unconditional canonical account plan or claim execution.
 - When the user's changed instruction makes a prior retained-position plan unsuitable, preserve that plan in the superseded-plan archive and clearly tell the user not to execute it. Generate the next canonical account plan only from confirmed actual holdings and available funds, with a still-fresh verified signal.
 

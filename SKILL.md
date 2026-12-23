@@ -153,7 +153,7 @@ Do not routinely display `目标仓位是否更新`, raw `HOLD` / `TRADE` / `pen
 2. Apply `Account Holding Source` and its consistency gate. Continue directly to a screenshot only after the authenticated Chrome adapter fallback condition is met.
 3. Extract valuation date, total assets, all declared strategy-asset amounts, cash, non-strategy positions, ETF names, and recognition notes from the selected source. Ask when a material field is unreadable; do not infer missing amounts from rounded percentages.
 4. Confirm the actual Nasdaq/QDII instrument before assigning overseas equity. Do not map an S&P 500 fund to Nasdaq without explicit approval.
-5. Read the active release's product mappings from `scripts/portfolio_assets.py` through `account_products`. For Rev14 the old 161119 belongs to non-strategy assets. Only 511090 belongs in the long-bond row. Unknown products or currencies block the account operation.
+5. Read the active release's product mappings from `scripts/portfolio_assets.py` through `account_products`. For Rev15 the old 161119 belongs to non-strategy assets. Only 511090 belongs in the long-bond row. Unknown products or currencies block the account operation.
 6. Lead with `需要你确认：以下持仓信息是否准确？`, then show one confirmation table with `资产类别`, `ETF名称`, `实际金额 CNY`, `当前权重 %`, `识别备注` and a compact source/update-date line.
 7. Calculate weights from amounts divided by total assets. Never accept user-entered weights. In one confirmation request, include the account identity, reconciled amounts, exact proposed valuation date, absence of unreflected trades/cash flows, and any retained non-strategy position. If MCP omitted the valuation date, distinguish the assigned session from observation and source-sync timestamps; do not present the assigned session as server-returned. If a screenshot shows only a relative update age, do not equate that timestamp with its valuation session. Treat an unambiguous affirmative reply to this complete request as sufficient for that snapshot; do not ask for the same confirmation again. Reacquire and reconfirm if the observation expires or relevant account facts change.
 8. After one explicit confirmation, bind the exact observation to the `signal_sha256` returned by status before confirmation. Follow [the confirmed payload contract](references/data_contract.md#confirmed-holding-payload). Keep the temporary file private, use an exclusive path with mode 0600 and remove it after successful read-back. The example path below is illustrative.
@@ -188,15 +188,15 @@ Strategy ID
 a2_nasdaq_g3_equal_risk_ewma20_weekly_t1_execution_filter_5pct
 ```
 
-Production revision: `14`.
+Production revision: `15`.
 
-Production status is active NautilusTrader. The entrypoint is `portfolio_workbench/nautilus_production_rev14/cli.py`. The release manifest is `portfolio_workbench/nautilus_production_rev14/release_manifest.json`.
+Production status is active NautilusTrader. The entrypoint is `portfolio_workbench/nautilus_production_rev15/cli.py`. The release manifest is `portfolio_workbench/nautilus_production_rev15/release_manifest.json`.
 
 - A2 keeps C2-A with a neutral growth/value mix of 40/60. A2, Nasdaq and G3 each receive one third of target risk. G3 rotates between gold and CBA21801.
 - The target engine calculates a complete weekly five-asset target using EWMA20 through the prior completed XSHG session. The independent execution layer batches changes when half the sum of absolute asset weight gaps reaches 5%. First build is exempt. Execution is at the next XSHG session close, with a 0.0001 fee on each side.
-- Every production signal requires the latest completed XSHG session and validated G3 inputs. Account amounts use a confirmed snapshot through the approved active adapter.
+- Rev15 acquires the same four G3 interest-rate series through the official FRED API v1. Original per-series JSON responses are archived. The API key is read from `FRED_API_KEY` or the private, 0600 `~/.config/portfolio-workbench/fred-api-key` file. Every production signal requires the latest completed XSHG session and validated G3 inputs. Account amounts use a confirmed snapshot through the approved active adapter.
 
-For the exact rules, see [the Rev14 contract](references/data_contract.md#active-production-rev14-strategy). For rationale, historical cutoffs and the G3 comparisons, see [Rev14 research evidence](references/rev14-research.md).
+For the exact rules, see [the Rev15 contract](references/data_contract.md#active-production-rev15-strategy). For rationale, historical cutoffs and the G3 comparisons, see [Rev14 research evidence](references/rev14-research.md).
 
 ## Data Contract
 
