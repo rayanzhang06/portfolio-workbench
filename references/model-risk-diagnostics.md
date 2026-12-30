@@ -10,7 +10,9 @@
 ## Weekly Z and allocation explanations
 
 - Select the latest model event with a finite `b0_zscore`. Display that event's date as well as the signal data end: daily market freshness does not make a weekly observation a daily value.
-- State the recorded `b0_state` and internal growth/value split. Do not portray the B0 internal split as total-account weights.
+- For Order, report `b0_state` as the reversal state only. In a neutral state read the protected weekly event’s `budget_review.mix.score` and `selected`. A null mix means the reversal took precedence. Derive the domestic split from `budget_review.target` and keep it separate from total model weights.
+- Obtain both capped gold weights from `budget_review.inputs.rate` and `momentum`, the effective gold/bond split from its target and the diagnostics from `order_gold_diagnostics` in the same week’s reference event. The reference portfolio’s asset weights do not describe Order.
+- Check `held_observation.through` and `budget_review.through` for the previous trading session. Use recorded `amount` for group capital and `contributions` for risk shares.
 - Distinguish the 20-trading-day EWMA half-life from the 60-return minimum warm-up; neither means the model uses a fixed 20- or 60-day sample.
 - Explain weights using recorded state. A risk contribution target is not a fixed capital weight, and falling prices alone are not a sell rule. Check weekly observation, pending target, decision reason and aggregate gate deviation before attributing no trade to the gate. Do not infer the exact reason from the latest weight alone.
 

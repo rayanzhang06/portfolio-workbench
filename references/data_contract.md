@@ -16,9 +16,9 @@ rebalance --payload <confirmed-holding-json>
 acknowledge --plan-id PLAN_ID --result executed|partial|not_executed --confirmed
 ```
 
-Signal and rebalance require active production revision 15, NautilusTrader 1.230.0,
+Signal and rebalance require active production revision 16, NautilusTrader 1.230.0,
 and an exact release binding to
-`portfolio_workbench/nautilus_production_rev15/release_manifest.json`. The
+`portfolio_workbench/nautilus_production_rev16/release_manifest.json`. The
 complete `portfolio.nautilus_run.v1` and signal envelope must pass
 `scripts/verify_nautilus_authority_v2.py` before publication or account
 adaptation. Production rev4 is rollback-only and cannot generate a new signal.
@@ -30,18 +30,18 @@ does not read `records.jsonl` or call the account adapter. `rebalance` consumes
 the already published and validator-passed `latest_signal.json`; it does not
 refresh market data or generate another strategy run.
 
-This separation is native to the frozen Rev15 production workbench. Files under
-`portfolio_workbench/nautilus_production_rev15/` and their release manifest stay
+This separation is native to the frozen Rev16 production workbench. Files under
+`portfolio_workbench/nautilus_production_rev16/` and their release manifest stay
 byte-for-byte immutable; all strategy computation originates from that
 validated release.
 
 The production account adapter is
-`portfolio_workbench.nautilus_production_rev15.account_adapter:build_execution_plan`.
+`portfolio_workbench.nautilus_production_rev16.account_adapter:build_execution_plan`.
 It consumes one verified signal path and one confirmed holding snapshot. It
 cannot recalculate the strategy or modify the signal.
 
 Before every signal run, the required data end is
-`latest_completed_xshg_session`. At Monday 09:00 Beijing time this is the
+`latest_completed_xshg_session`. At Sunday 09:00 Singapore time this is the
 previous XSHG trading day, normally Friday. All five caches must produce that
 same common close. If refresh fails, a cache is reusable only when it reaches
 that completed XSHG close. Otherwise `signal` returns
@@ -111,23 +111,21 @@ be newly published, with absent accounts or explicitly stale last-published
 observations retaining their original dates. Stale observations have null model
 amounts, model weights and deviations; no trade plans are published. Do not read
 confirmed account records as an automatic fallback. Publication journals retain
-validated model artifacts and file hashes for resumable deployment. Display SLA
-(next morning 08:30) does not relax production freshness. Native standalone AX
-collection is a prototype; retain the heartbeat trigger until full acceptance.
+validated model artifacts and file hashes for resumable deployment. The weekly update starts Sunday at 09:00 Asia/Singapore. The existing Codex job can retry at 10:00, 11:00 and 12:00. Hermes uses the same validated weekly signal. Weeks without sessions are skipped.
 
-## Active Production Rev15 Strategy
+## Active Production Rev16 Strategy
 
 ```text
-a2_nasdaq_g3_equal_risk_ewma20_weekly_t1_execution_filter_5pct
+order_equal_20_trend
 ```
 
-- Production revision is 15. A2 keeps the C2-A style switch with 40% growth and 60% value in neutral state. A2, Nasdaq and G3 each target one third of portfolio risk.
-- G3 rotates between gold and CBA21801 according to its USD gold momentum, rate and 60-day volatility inputs. The account maps CBA21801 to 511090.
-- The target engine uses a zero-mean EWMA with a 20-session half-life. It needs 60 valid returns and uses data through the previous completed XSHG session. Its weekly targets are independent of the executable portfolio.
-- The execution engine first builds from cash. Later batches require half the sum of absolute weight gaps across the five assets to reach 5%. The rule covers A2 and G3 internal changes as well as changes between sleeves. The model executes at the next XSHG close, with a fee of 0.0001 on buys and sells. There is no insurance or leverage.
+- Production revision is 16. National growth/value price ratios are observed at 21 consecutive XSHG closes. Outside the 40-day spread reversal (250-day Z score, first outward ±2 sigma breach, exit at zero or eight weeks), sum the signs of all 210 later-minus-earlier differences. Positive selects growth, negative selects value, zero splits growth/value 40/60.
+- Nasdaq remains invested. The gold/bond sleeve averages separately capped rate and momentum gold weights after 240 observations. Each score is scaled by 20% divided by 60-day annualized gold volatility and capped at 100%. During warm-up only, the combined score is scaled and capped. The balance is CBA21801, mapped to 511090.
+- All three sleeves target one third of total risk. The execution model uses its own settled group holdings, minimum 60 completed returns and zero-mean EWMA with a 20-session half-life through the prior XSHG close. The protected weekly event records `budget_review.target`, `mix` (null in reversal weeks), `inputs`, `contributions` and `through`. The account-independent instruction is the validated latest signal, which can retain drifted weights when the gate holds.
+- The execution engine first builds from cash. Later batches require half the sum of absolute weight gaps across the five assets to reach 5%. The rule covers domestic equity and gold/bond internal changes as well as changes between sleeves. The model executes at the next XSHG close, with a fee of 0.0001 on buys and sells. There is no insurance or leverage.
 - The account adapter uses the same one-way transfer formula on confirmed amounts, including the cash weight gap and dividing by investable value after excluding non-strategy holdings. It does not modify the model target.
 
-See [Rev14 research evidence](rev14-research.md) and `<project-root>/docs/rev14-release.md` for rationale and validated comparisons. For diagnostics, inspect the reference targets and G3 events, then the independent execution decision and holdings.
+See `portfolio_workbench/nautilus_production_rev16/strategy_spec.md` for the release specification. Use the reference observations for the Z score and external inputs, the protected review for the chosen weights and the verified envelope for any account adaptation.
 
 ## Market Data
 
@@ -140,11 +138,11 @@ See [Rev14 research evidence](rev14-research.md) and `<project-root>/docs/rev14-
 The common mainland session calendar is authoritative. ETF observations may be
 forward-filled for at most two common sessions. An unfinished current session,
 missing latest completed session, excessive staleness, or calendar conflict is
-a hard failure. The active Rev15 channel has no historical activation waiver.
+a hard failure. The active Rev16 channel has no historical activation waiver.
 
 ## G3 signal inputs
 
-Rev15 refreshes `g3_gold_usd.csv` from GoldPrice.com and four original `g3_fred_<series>.json` responses from the official FRED API v1 with the production price inputs. The API key is read from `FRED_API_KEY` or the private 0600 `~/.config/portfolio-workbench/fred-api-key` file. The source manifest records the series and request parameters without the key. Gold observations are considered available at 14:00 Shanghai time on the following calendar day. The DGS6MO, DGS1, DGS2 and DFF observations become available after 17:00 New York time on the following US federal business day. These inputs drive the G3 target. Trade valuation still uses 518880 and CBA21801.
+Rev16 refreshes `g3_gold_usd.csv` from GoldPrice.com and four original `g3_fred_<series>.json` responses from the official FRED API v1 with the production price inputs. The API key is read from `FRED_API_KEY` or the private 0600 `~/.config/portfolio-workbench/fred-api-key` file. The source manifest records the series and request parameters without the key. Gold observations are considered available at 14:00 Shanghai time on the following calendar day. The DGS6MO, DGS1, DGS2 and DFF observations become available after 17:00 New York time on the following US federal business day. These inputs drive the G3 target. Trade valuation still uses 518880 and CBA21801.
 
 ## Mutable Files
 
@@ -210,7 +208,7 @@ The append-only journal stores confirmed amounts, evidence identifiers and reque
 ## Non-strategy Exit Requests
 
 - Treat a user's request to stop retaining a non-strategy position as a pending liquidation instruction, not evidence that a sale occurred or proceeds are available. Preserve the confirmed actual holding, cash, observation timestamps and source identity.
-- The frozen Rev15 adapter excludes `non_strategy_amount` from investable value and does not itself create a liquidation order. Do not relabel 161119 as the 511090 strategy bond, modify the frozen release, or append a projected post-sale balance to `records.jsonl` as a real holding.
+- The frozen Rev16 adapter excludes `non_strategy_amount` from investable value and does not itself create a liquidation order. Do not relabel 161119 as the 511090 strategy bond, modify the frozen release, or append a projected post-sale balance to `records.jsonl` as a real holding.
 - If estimating allocation after liquidation, label the input and output explicitly as a hypothetical post-liquidation scenario, keep the actual snapshot beside it, and derive the five strategy orders through the unchanged verified adapter. State the assumed gross proceeds, fees/price uncertainty and funds-availability prerequisite. Do not publish the scenario as an unconditional canonical account plan or claim execution.
 - When the user's changed instruction makes a prior retained-position plan unsuitable, preserve that plan in the superseded-plan archive and clearly tell the user not to execute it. Generate the next canonical account plan only from confirmed actual holdings and available funds, with a still-fresh verified signal.
 

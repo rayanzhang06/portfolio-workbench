@@ -1,5 +1,5 @@
 interface:
   display_name: "Portfolio Workbench"
-  short_description: "分离生成策略信号，或从投资账本华宝账户计算调仓金额"
+  short_description: "核验 Order 周度模型信号，或从投资账本华宝账户计算调仓金额"
   brand_color: "#2F6F73"
-  default_prompt: "使用 $portfolio-workbench 先只读核验本周模型和执行期限。查询模型不读持仓。账户请求先查计划与回执，按需通过 MCP 读取华宝，失败后只尝试一次网页，最后用截图。持仓确认后生成金额，实际执行结果单独记录。"
+  default_prompt: "使用 $portfolio-workbench 先只读核验本周 Order 模型和执行期限。查询模型不读持仓。账户请求先查计划与回执，按需通过 MCP 读取华宝，失败后只尝试一次网页，最后用截图。持仓确认后生成金额，实际执行结果单独记录。"
